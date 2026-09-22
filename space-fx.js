@@ -1,20 +1,176 @@
 /* Donny Optimize — space-fx.js
-   Universal drop-in: lightspeed warp background + 3D molecule renderer.
-   Works on any page. Warp attaches behind content automatically.
+   Universal drop-in: cosmic deep-space background + 3D molecule renderer.
+   Background attaches behind content automatically.
    Molecule renders into any element with [data-mol] (needs three.js; auto-loaded). */
 (function () {
   "use strict";
 
-  /* ---------- LIGHTSPEED WARP BACKGROUND ---------- */
-  function initWarp() {
+  /* ---------- COSMIC DEEP-SPACE BACKGROUND ---------- */
+  // Drifting nebula blooms, parallax twinkling starfield, occasional comets.
+  function cosmos(canvas) {
+    if (!canvas || canvas.__cosmos) return function () {};
+    canvas.__cosmos = true;
+    var ctx = canvas.getContext("2d");
+    var W = 0, H = 0, dpr = 1, raf = 0, t = 0;
+    var layers = [], comets = [], neb = null;
+
+    function buildNebula() {
+      var n = document.createElement("canvas");
+      n.width = 640; n.height = 640;
+      var g = n.getContext("2d");
+      var blooms = [
+        { x: 200, y: 220, r: 260, c: "157,255,46", a: 0.15 },
+        { x: 470, y: 400, r: 300, c: "255,62,165", a: 0.12 },
+        { x: 300, y: 520, r: 240, c: "79,209,255", a: 0.12 },
+        { x: 520, y: 140, r: 190, c: "120,90,255", a: 0.10 }
+      ];
+      blooms.forEach(function (b) {
+        var rg = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+        rg.addColorStop(0, "rgba(" + b.c + "," + b.a + ")");
+        rg.addColorStop(0.45, "rgba(" + b.c + "," + b.a * 0.35 + ")");
+        rg.addColorStop(1, "rgba(" + b.c + ",0)");
+        g.fillStyle = rg;
+        g.fillRect(0, 0, 640, 640);
+      });
+      return n;
+    }
+
+    function seedStars() {
+      layers = [
+        { n: Math.round(W * H / 5200), spd: 0.045, sz: [0.4, 0.9], op: [0.18, 0.45], stars: [] },
+        { n: Math.round(W * H / 9000), spd: 0.10, sz: [0.7, 1.5], op: [0.35, 0.75], stars: [] },
+        { n: Math.round(W * H / 22000), spd: 0.19, sz: [1.1, 2.2], op: [0.6, 1.0], stars: [] }
+      ];
+      layers.forEach(function (L) {
+        for (var i = 0; i < L.n; i++) {
+          var roll = Math.random();
+          L.stars.push({
+            x: Math.random() * W,
+            y: Math.random() * H,
+            r: L.sz[0] + Math.random() * (L.sz[1] - L.sz[0]),
+            o: L.op[0] + Math.random() * (L.op[1] - L.op[0]),
+            ph: Math.random() * Math.PI * 2,
+            tw: 0.4 + Math.random() * 1.4,
+            col: roll > 0.88 ? "157,255,46" : (roll > 0.8 ? "180,220,255" : (roll > 0.74 ? "255,200,230" : "255,255,255"))
+          });
+        }
+      });
+    }
+
+    function resize() {
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = canvas.clientWidth || window.innerWidth;
+      H = canvas.clientHeight || window.innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      seedStars();
+    }
+
+    function spawnComet() {
+      var fromLeft = Math.random() > 0.35;
+      comets.push({
+        x: fromLeft ? -60 : W + 60,
+        y: Math.random() * H * 0.7,
+        vx: (fromLeft ? 1 : -1) * (2.6 + Math.random() * 2.4),
+        vy: 0.7 + Math.random() * 1.1,
+        life: 1,
+        col: Math.random() > 0.55 ? "157,255,46" : "255,255,255"
+      });
+    }
+
+    neb = buildNebula();
+    resize();
+    window.addEventListener("resize", resize);
+    var cometTimer = setInterval(function () { if (Math.random() > 0.35) spawnComet(); }, 3800);
+
+    function loop() {
+      t += 1;
+      ctx.fillStyle = "#0a0b0d";
+      ctx.fillRect(0, 0, W, H);
+
+      // nebula: two slowly drifting, counter-rotating copies
+      var scale = Math.max(W, H) / 460;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.translate(W * 0.5 + Math.sin(t * 0.0009) * W * 0.06, H * 0.5 + Math.cos(t * 0.0007) * H * 0.06);
+      ctx.rotate(t * 0.00006);
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(neb, -320 * scale, -320 * scale, 640 * scale, 640 * scale);
+      ctx.restore();
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.translate(W * 0.5 - Math.cos(t * 0.0006) * W * 0.08, H * 0.5 - Math.sin(t * 0.0005) * H * 0.07);
+      ctx.rotate(-t * 0.00004);
+      ctx.globalAlpha = 0.42;
+      ctx.drawImage(neb, -300 * scale * 0.8, -300 * scale * 0.8, 600 * scale * 0.8, 600 * scale * 0.8);
+      ctx.restore();
+
+      // parallax starfield with twinkle
+      for (var li = 0; li < layers.length; li++) {
+        var L = layers[li];
+        for (var i = 0; i < L.stars.length; i++) {
+          var s = L.stars[i];
+          s.x -= L.spd;
+          s.y += L.spd * 0.35;
+          if (s.x < -4) { s.x = W + 4; s.y = Math.random() * H; }
+          if (s.y > H + 4) { s.y = -4; s.x = Math.random() * W; }
+          var tw = 0.65 + 0.35 * Math.sin(t * 0.02 * s.tw + s.ph);
+          ctx.fillStyle = "rgba(" + s.col + "," + (s.o * tw).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+          if (s.r > 1.6) {
+            ctx.fillStyle = "rgba(" + s.col + "," + (s.o * tw * 0.12).toFixed(3) + ")";
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r * 3.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // comets
+      for (var c = comets.length - 1; c >= 0; c--) {
+        var k = comets[c];
+        k.x += k.vx; k.y += k.vy; k.life -= 0.004;
+        if (k.life <= 0 || k.x < -120 || k.x > W + 120 || k.y > H + 120) { comets.splice(c, 1); continue; }
+        var tailLen = 90;
+        var gx = k.x - k.vx * tailLen * 0.11, gy = k.y - k.vy * tailLen * 0.11;
+        var lg = ctx.createLinearGradient(k.x, k.y, gx, gy);
+        lg.addColorStop(0, "rgba(" + k.col + "," + (0.85 * k.life).toFixed(3) + ")");
+        lg.addColorStop(1, "rgba(" + k.col + ",0)");
+        ctx.strokeStyle = lg;
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(k.x, k.y);
+        ctx.lineTo(gx, gy);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255," + (0.9 * k.life).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.arc(k.x, k.y, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      raf = requestAnimationFrame(loop);
+    }
+    loop();
+
+    return function stop() {
+      cancelAnimationFrame(raf);
+      clearInterval(cometTimer);
+      window.removeEventListener("resize", resize);
+    };
+  }
+
+  function initCosmos() {
     if (document.querySelector("canvas[data-warp-fx]")) return;
     var canvas = document.createElement("canvas");
     canvas.setAttribute("data-warp-fx", "");
-    canvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0.9;z-index:0;";
+    canvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0.95;z-index:0;";
     document.body.insertBefore(canvas, document.body.firstChild);
     document.body.style.background = "#0a0b0d";
 
-    // Reveal the warp: make the opaque page shell transparent, lift it above the canvas.
+    // Reveal the background: make the opaque page shell transparent, lift it above the canvas.
     try {
       var shells = document.querySelectorAll("body > div, x-dc, x-dc > div, [id$='-root']");
       for (var i = 0; i < shells.length; i++) {
@@ -28,61 +184,7 @@
       }
     } catch (e) {}
 
-    var ctx = canvas.getContext("2d");
-    var W, H, cx, cy, dpr;
-    function resize() {
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = canvas.clientWidth; H = canvas.clientHeight;
-      canvas.width = W * dpr; canvas.height = H * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      cx = W / 2; cy = H / 2;
-    }
-    resize();
-    window.addEventListener("resize", resize);
-
-    var COUNT = Math.max(280, Math.min(650, Math.round(W * H / 2600)));
-    var stars = [];
-    function spawn(star) {
-      var ang = Math.random() * Math.PI * 2;
-      var rad = Math.random() * Math.max(W, H) * 0.5;
-      star.x = Math.cos(ang) * rad;
-      star.y = Math.sin(ang) * rad;
-      star.z = Math.random() * W;
-      star.pz = star.z;
-      var roll = Math.random();
-      star.col = roll > 0.82 ? "157,255,46" : (roll > 0.6 ? "180,255,150" : "255,255,255");
-    }
-    for (var s = 0; s < COUNT; s++) { var o = {}; spawn(o); stars.push(o); }
-
-    var speed = 3;
-    function loop() {
-      ctx.fillStyle = "rgba(10,11,13,0.32)";
-      ctx.fillRect(0, 0, W, H);
-      ctx.save();
-      ctx.translate(cx, cy);
-      for (var i = 0; i < stars.length; i++) {
-        var st = stars[i];
-        st.pz = st.z;
-        st.z -= speed;
-        if (st.z < 1) { spawn(st); st.z = W; st.pz = W; continue; }
-        var k = 128 / st.z, pk = 128 / st.pz;
-        var x = st.x * k, y = st.y * k;
-        var px = st.x * pk, py = st.y * pk;
-        if (Math.abs(x) > W || Math.abs(y) > H) { spawn(st); continue; }
-        var t = (1 - st.z / W);
-        var w = Math.max(0.4, t * 2.4);
-        var op = Math.min(1, t * 1.2);
-        ctx.strokeStyle = "rgba(" + st.col + "," + op + ")";
-        ctx.lineWidth = w;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-      }
-      ctx.restore();
-      requestAnimationFrame(loop);
-    }
-    loop();
+    cosmos(canvas);
   }
 
   /* ---------- 3D MOLECULE ---------- */
@@ -193,8 +295,10 @@
     });
   }
 
+  window.DonnyFX = { cosmos: cosmos };
+
   function boot() {
-    initWarp();
+    initCosmos();
     // molecules may mount after the app renders; poll briefly
     var tries = 0;
     (function scan() {
