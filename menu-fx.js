@@ -15,7 +15,7 @@
     st.id = "menu-fx-css";
     st.textContent =
       "#menufx-btn{display:none;align-items:center;justify-content:center;width:44px;height:44px;border-radius:10px;" +
-      "background:#131619;border:1px solid #2a3f13;cursor:pointer;padding:0;flex:none;-webkit-tap-highlight-color:transparent;}" +
+      "background:#131619;border:1px solid #2a3f13;cursor:pointer;padding:0;flex:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}" +
       "#menufx-btn i{display:block;width:18px;height:2px;background:#9dff2e;border-radius:2px;position:relative;box-shadow:0 6px 0 #9dff2e,0 -6px 0 #9dff2e;}" +
       "#menufx-btn.open i{box-shadow:none;transform:rotate(45deg);}" +
       "#menufx-btn.open i:after{content:'';position:absolute;left:0;top:0;width:18px;height:2px;background:#9dff2e;transform:rotate(90deg);}" +
@@ -27,6 +27,8 @@
       "padding:16px;border-radius:10px;color:#cbd0d5;text-decoration:none;display:block;}" +
       "#menufx-panel a:active,#menufx-panel a:hover{background:rgba(157,255,46,0.08);color:#c4ff7a;}" +
       "#menufx-panel .cur{color:#9dff2e;background:rgba(157,255,46,0.08);}" +
+      // overflow-x:hidden on the page wrapper stops the sticky header from sticking; clip doesn't
+      "#recon-root,#home-root,#lib-root,#pep-root,#stack-root,#contact-root{overflow-x:clip!important;}" +
       "@media(max-width:" + BP + "px){#menufx-btn{display:flex;}.menufx-nav{display:none!important;}}" +
       "@media(min-width:" + (BP + 1) + "px){#menufx-panel{display:none!important;}#menufx-btn{display:none!important;}}";
     (document.head || document.documentElement).appendChild(st);
@@ -47,6 +49,9 @@
     var panel = document.getElementById("menufx-panel");
     if (btn) btn.classList.toggle("open", open);
     if (panel) panel.classList.toggle("open", open);
+    // put the phone keyboard away so it doesn't cover the menu
+    var f = document.activeElement;
+    if (open && f && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName)) f.blur();
   }
 
   function ensure() {
@@ -65,10 +70,6 @@
       btn.setAttribute("aria-label", "Menu");
       btn.innerHTML = "<i></i>";
       header.appendChild(btn);
-      // direct handlers (iOS can suppress delegated click on dynamic buttons)
-      var fire = function (e) { e.preventDefault(); e.stopPropagation(); setOpen(!open); };
-      btn.addEventListener("touchend", fire, { passive: false });
-      btn.addEventListener("click", fire);
     }
     // panel (rebuild items to stay in sync)
     var panel = document.getElementById("menufx-panel");
@@ -106,6 +107,8 @@
   }
 
   // Delegated, capture-phase handlers survive DOM swaps.
+  // The button toggles on click ONLY. Also listening for touchend made one tap
+  // fire twice (open, then instantly shut) when the page was still scrolling.
   document.addEventListener("click", function (e) {
     var btn = e.target.closest && e.target.closest("#menufx-btn");
     if (btn) { e.preventDefault(); e.stopPropagation(); setOpen(!open); return; }
@@ -117,13 +120,14 @@
     if (open) setOpen(false);
   }, true);
 
-  // close on outside tap (touch)
-  document.addEventListener("touchend", function (e) {
-    if (e.target.closest && e.target.closest("#menufx-btn")) return;
-    var panel = document.getElementById("menufx-panel");
-    if (panel && panel.contains(e.target)) return;
-    if (open) setOpen(false);
-  }, true);
+  // close on outside tap (iOS doesn't send click for plain page areas)
+  document.addEventListener("touchstart", function (e) {
+    if (!open || (e.target.closest && e.target.closest("#menufx-btn,#menufx-panel"))) return;
+    setOpen(false);
+  }, { capture: true, passive: true });
+
+  // don't come back to an open menu via the Back button
+  window.addEventListener("pagehide", function () { setOpen(false); });
 
   function boot() {
     ensure();
